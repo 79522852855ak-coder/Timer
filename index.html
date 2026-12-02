@@ -78,7 +78,9 @@ h1{font-size:36px;line-height:1.05;margin:0}
   <div class="opts">
     <button class="chip" id="snd">Звук</button>
     <button class="chip" id="vib">Вибрация</button>
+    <button class="chip" id="phase">Голос: фазы</button>
     <button class="chip" id="voice">Голос 3-2-1</button>
+    <button class="chip on" id="style">Стиль: хип-хоп</button>
   </div>
   <form class="save" id="saveF"><input id="pname" placeholder="Название пресета" maxlength="24" autocomplete="off"><button>Сохранить</button></form>
   <button class="go D" id="start">СТАРТ</button>
@@ -121,7 +123,7 @@ const FIELDS=[
 ];
 let cfg=store.get('it.cfg',{...BUILTIN[0].c});
 let user=store.get('it.presets',[]);
-let opt=store.get('it.opt',{snd:true,vib:true,voice:true});
+let opt={snd:true,vib:true,voice:true,phase:true,style:'hype',...store.get('it.opt',{})};
 const fmt=s=>{s=Math.max(0,Math.round(s));const m=Math.floor(s/60);return m+':'+String(s%60).padStart(2,'0')};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -147,7 +149,8 @@ function renderSetup(){
   const all=[...BUILTIN.map(p=>({...p,b:1})),...user];
   $('presets').innerHTML=all.map((p,i)=>`<button class="chip${same(p.c,cfg)?' on':''}" data-p="${i}">${esc(p.n)}${p.b?'':`<span class="x" data-del="${i-BUILTIN.length}" aria-label="Удалить">×</span>`}</button>`).join('');
   $('tot').textContent=fmt(build().reduce((a,p)=>a+p.d,0));
-  for(const k of ['snd','vib','voice'])$(k).classList.toggle('on',!!opt[k]);
+  for(const k of ['snd','vib','voice','phase'])$(k).classList.toggle('on',!!opt[k]);
+  $('style').textContent=opt.style==='hype'?'Стиль: хип-хоп':'Стиль: тренер';
   store.set('it.cfg',cfg);
 }
 function bump(k,d){
@@ -170,7 +173,8 @@ $('presets').addEventListener('click',e=>{
   const all=[...BUILTIN,...user];cfg={...all[+b.dataset.p].c};renderSetup();
 });
 $('saveF').addEventListener('submit',e=>{e.preventDefault();const n=$('pname').value.trim();if(!n)return;user.push({n,c:{...cfg}});store.set('it.presets',user);$('pname').value='';renderSetup()});
-for(const k of ['snd','vib','voice'])$(k).addEventListener('click',()=>{opt[k]=!opt[k];store.set('it.opt',opt);renderSetup()});
+for(const k of ['snd','vib','voice','phase'])$(k).addEventListener('click',()=>{opt[k]=!opt[k];store.set('it.opt',opt);renderSetup()});
+$('style').addEventListener('click',()=>{opt.style=opt.style==='hype'?'coach':'hype';store.set('it.opt',opt);renderSetup()});
 
 /* ---- sound ---- */
 let ac;
@@ -187,7 +191,30 @@ const SND={
   set:()=>{tone(660,.2);tone(880,.2,.22);tone(660,.3,.44);vib([100,60,100,60,200])},
   done:()=>{[0,.18,.36].forEach((a,i)=>tone(1046+i*130,.16,a,.55));tone(1568,.7,.6,.6);vib([200,100,200,100,500])}
 };
-function say(n){if(!opt.voice||!opt.snd)return;try{const u=new SpeechSynthesisUtterance(String(n));u.lang='ru-RU';u.rate=1.2;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+let ruVoice=null;
+function pickVoice(){try{const v=speechSynthesis.getVoices();ruVoice=v.find(x=>/^ru/i.test(x.lang)&&x.localService)||v.find(x=>/^ru/i.test(x.lang))||null}catch(e){}}
+try{pickVoice();speechSynthesis.onvoiceschanged=pickVoice}catch(e){}
+function speak(t,rate=1.1){if(!opt.snd)return;const hype=opt.style==='hype';try{const u=new SpeechSynthesisUtterance(t);u.lang='ru-RU';if(ruVoice)u.voice=ruVoice;u.rate=hype?Math.max(rate,1.3):rate;u.pitch=hype?.75:1;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function say(n){if(opt.voice)speak(String(n),1.25)}
+const PHRASE={prep:'Подготовка',work:'Работа',rest:'Отдых',setRest:'Отдых между сетами',last:'Последний раунд',done:'Тренировка окончена'};
+const HYPE={
+  prep:['Йоу! Подготовка. Встал на позицию!','Подготовка! Дыши, сейчас начнём!','Разогрелся? Через пару секунд погнали!'],
+  work:['Работа! Погнали!','Давай, давай! Работаем!','Старт! Не тормози!','Жми! Это твой раунд!','Вперёд! Ни шагу назад!'],
+  rest:['Стоп! Отдых. Дыши.','Отдых! Восстанавливайся.','Стоп! Пауза, собрался.'],
+  setRest:['Сет закрыт! Отдыхаем.','Есть сет! Перерыв, дыши глубже.'],
+  last:['Последний раунд! Выложись на все сто!','Финальный раунд! Оставь всё здесь!'],
+  done:['Всё! Тренировка закрыта. Красава!','Финиш! Ты сделал это!']
+};
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const line=k=>opt.style==='hype'?pick(HYPE[k]):PHRASE[k];
+let annT;function announce(t){if(!opt.phase)return;const p=P[i];let k=t;
+  if(t==='work'&&p&&p.r===cfg.rounds&&p.s===cfg.sets&&cfg.rounds*cfg.sets>1)k='last';
+  if(t==='work'&&opt.style==='hype')beat();
+  clearTimeout(annT);annT=setTimeout(()=>speak(line(k)),opt.style==='hype'&&t==='work'?650:380)}
+/* boom-bap stinger: kick, kick, snare */
+function noise(at,dur,vol,hp){if(!ac)return;const n=ac.createBufferSource(),b=ac.createBuffer(1,ac.sampleRate*dur,ac.sampleRate),d=b.getChannelData(0);for(let j=0;j<d.length;j++)d[j]=Math.random()*2-1;n.buffer=b;const f=ac.createBiquadFilter();f.type='highpass';f.frequency.value=hp;const g=ac.createGain(),t=ac.currentTime+at;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);n.connect(f).connect(g).connect(ac.destination);n.start(t)}
+function kick(at){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+at;o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(40,t+.25);g.gain.setValueAtTime(1,t);g.gain.exponentialRampToValueAtTime(.001,t+.3);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.32)}
+function beat(){if(!opt.snd||!ac)return;kick(.12);noise(.12,.05,.25,7000);kick(.27);noise(.27,.05,.2,7000);noise(.42,.18,.6,1500);noise(.42,.05,.25,7000)}
 
 /* ---- engine ---- */
 const NAME={prep:'ПОДГОТОВКА',work:'РАБОТА',rest:'ОТДЫХ',setRest:'ОТДЫХ СЕТА'};
@@ -200,16 +227,17 @@ function begin(){
   P=build();i=0;end=now()+P[0].d*1000;running=true;lastSec=-1;
   $('run').className='show';wake(true);
   if(P[0].t==='work')SND.start();
+  announce(P[0].t);
   clearInterval(timer);timer=setInterval(tick,50);tick();
 }
 function enter(k,base){
   i=k;if(i>=P.length){finish();return}
   end=base+P[i].d*1000;lastSec=-1;
-  const t=P[i].t;if(t==='work')SND.start();else if(t==='setRest')SND.set();else SND.stop();
+  const t=P[i].t;if(t==='work')SND.start();else if(t==='setRest')SND.set();else SND.stop();announce(t);
 }
 function finish(){running=false;clearInterval(timer);$('run').className='show done';$('run').style.background='';
   $('phase').textContent='ГОТОВО!';$('time').textContent='0:00';$('next').textContent='Отличная работа';
-  $('arc').style.strokeDashoffset=0;$('left').textContent='0:00';setPP();SND.done();wake(false)}
+  $('arc').style.strokeDashoffset=0;$('left').textContent='0:00';setPP();SND.done();if(opt.phase){clearTimeout(annT);annT=setTimeout(()=>speak(line('done')),1300)}wake(false)}
 function tick(){
   if(!running)return;
   let rem=end-now();
@@ -235,11 +263,12 @@ function setPP(){
   $('ppi').innerHTML=done?'<path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/>':running?'<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>':'<path d="M7 4v16l13-8z"/>';
   $('pp').setAttribute('aria-label',done?'Заново':running?'Пауза':'Продолжить');
 }
-function pause(){if(!running)return;pausedRem=end-now();running=false;clearInterval(timer);setPP();wake(false);try{speechSynthesis.cancel()}catch(e){}}
+function pause(){if(!running)return;clearTimeout(annT);pausedRem=end-now();running=false;clearInterval(timer);setPP();wake(false);try{speechSynthesis.cancel()}catch(e){}}
 function resume(){end=now()+pausedRem;running=true;lastSec=Math.ceil(pausedRem/1000);clearInterval(timer);timer=setInterval(tick,50);setPP();wake(true)}
 function jump(k){
   k=Math.max(0,Math.min(P.length-1,k));i=k;lastSec=-1;
   if(running)end=now()+P[i].d*1000;else{pausedRem=P[i].d*1000;draw(pausedRem)}
+  if(running)announce(P[i].t);
   if(running)tick();
 }
 $('start').addEventListener('click',()=>{begin();setPP()});
@@ -250,7 +279,7 @@ $('pp').addEventListener('click',()=>{
 $('skip').addEventListener('click',()=>{if($('run').classList.contains('done'))return;if(i>=P.length-1){finish();return}jump(i+1)});
 $('prev').addEventListener('click',()=>{if($('run').classList.contains('done')){$('run').className='show';running=false;jump(P.length-1);setPP();return}
   const el=running?P[i].d*1000-(end-now()):P[i].d*1000-pausedRem;jump(el>2000?i:i-1)});
-$('close').addEventListener('click',()=>{running=false;clearInterval(timer);wake(false);$('run').className='';$('run').style.background=''});
+$('close').addEventListener('click',()=>{running=false;clearTimeout(annT);try{speechSynthesis.cancel()}catch(e){}clearInterval(timer);wake(false);$('run').className='';$('run').style.background=''});
 document.addEventListener('keydown',e=>{if(!$('run').classList.contains('show'))return;if(e.key===' '){e.preventDefault();$('pp').click()}if(e.key==='ArrowRight')$('skip').click();if(e.key==='ArrowLeft')$('prev').click();if(e.key==='Escape')$('close').click()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&running){wake(true);tick()}});
 renderSetup();
